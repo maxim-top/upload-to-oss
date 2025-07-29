@@ -49,6 +49,10 @@ inputs:
     description: Upload files whose content changed only. Custom headers are not checked.
     default: 'true'
     required: false
+  concurrency:
+    description: 'Maximum concurrent upload count'
+    required: false
+    default: '5'
 runs:
   using: node16
   main: bootstrap.js

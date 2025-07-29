@@ -6,6 +6,8 @@ import * as klaw from "klaw";
 import * as OSS from "ali-oss";
 import * as core from "@actions/core";
 
+import pLimit from 'p-limit';
+
 const input = {
   accessKeyId: core.getInput("access-key-id"),
   accessKeySecret: core.getInput("access-key-secret"),
@@ -131,6 +133,8 @@ async function listLocal() {
 }
 
 async function main() {
+  const concurrency = Number(core.getInput('concurrency') || '5');
+  const limit = pLimit(concurrency);
   const local = await listLocal();
   const remote = await listRemote();
 
@@ -139,35 +143,46 @@ async function main() {
 
   const remotePath = normalizePath(input.remotePath, false, true, "");
   const localPath = input.localPath;
-  const headers: Record<string, string> | ((filePath: string) => Record<string, string>) = eval(`(${input.headers.trim() || '{}'})`);
+  const headers: Record<string, string> | ((filePath: string) => Record<string, string>) =
+    eval(`(${input.headers.trim() || '{}'})`);
 
   core.startGroup("Upload files");
   for (
     const currentUploadList of
-      input.delayHtmlFileUpload
+    input.delayHtmlFileUpload
       ? [
-        uploadList.filter(filePath => !filePath.toLowerCase().endsWith(".html")),
-        uploadList.filter(filePath => filePath.toLowerCase().endsWith(".html")),
-      ]
+          uploadList.filter(filePath => !filePath.toLowerCase().endsWith(".html")),
+          uploadList.filter(filePath => filePath.toLowerCase().endsWith(".html")),
+        ]
       : [uploadList]
   ) {
-    await Promise.all(currentUploadList.map(async key => {
-      const fileLocalPath = path.resolve(localPath, key);
-      const fileRemotePath = remotePath + key;
-      await withRetry(() => oss.put(fileRemotePath, fileLocalPath, { headers: typeof headers === "function" ? headers(key) : headers }));
-      console.log(`Uploaded file ${JSON.stringify(key)}`);
-    }));  
+    const uploadPromises = currentUploadList.map(key =>
+      limit(async () => {
+        const fileLocalPath = path.resolve(localPath, key);
+        const fileRemotePath = remotePath + key;
+        await withRetry(() =>
+          oss.put(fileRemotePath, fileLocalPath, {
+            headers: typeof headers === "function" ? headers(key) : headers,
+          })
+        );
+        console.log(`Uploaded file ${JSON.stringify(key)}`);
+      })
+    );
+    await Promise.all(uploadPromises);
   }
-  core.endGroup()
+  core.endGroup();
 
   if (!input.noDeleteRemoteFiles) {
     core.startGroup("Delete files");
-    await Promise.all(deleteList.map(async key => {
-      const fileRemotePath = remotePath + key;
-      await withRetry(() => oss.delete(fileRemotePath));
-      console.log(`Deleted file ${JSON.stringify(key)}`);
-    }));
-    core.endGroup()
+    const deletePromises = deleteList.map(key =>
+      limit(async () => {
+        const fileRemotePath = remotePath + key;
+        await withRetry(() => oss.delete(fileRemotePath));
+        console.log(`Deleted file ${JSON.stringify(key)}`);
+      })
+    );
+    await Promise.all(deletePromises);
+    core.endGroup();
   }
 }
 
