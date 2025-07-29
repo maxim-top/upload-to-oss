@@ -6,6 +6,7 @@ const crypto_1 = require("crypto");
 const klaw = require("klaw");
 const OSS = require("ali-oss");
 const core = require("@actions/core");
+const p_limit_1 = require("p-limit");
 const input = {
     accessKeyId: core.getInput("access-key-id"),
     accessKeySecret: core.getInput("access-key-secret"),
@@ -112,6 +113,8 @@ async function listLocal() {
     return results;
 }
 async function main() {
+    const concurrency = Number(core.getInput('concurrency') || '5');
+    const limit = (0, p_limit_1.default)(concurrency);
     const local = await listLocal();
     const remote = await listRemote();
     const uploadList = Array.from(local.keys()).filter(key => !input.incremental || remote.get(key) !== local.get(key));
@@ -126,21 +129,25 @@ async function main() {
             uploadList.filter(filePath => filePath.toLowerCase().endsWith(".html")),
         ]
         : [uploadList]) {
-        await Promise.all(currentUploadList.map(async (key) => {
+        const uploadPromises = currentUploadList.map(key => limit(async () => {
             const fileLocalPath = path.resolve(localPath, key);
             const fileRemotePath = remotePath + key;
-            await withRetry(() => oss.put(fileRemotePath, fileLocalPath, { headers: typeof headers === "function" ? headers(key) : headers }));
+            await withRetry(() => oss.put(fileRemotePath, fileLocalPath, {
+                headers: typeof headers === "function" ? headers(key) : headers,
+            }));
             console.log(`Uploaded file ${JSON.stringify(key)}`);
         }));
+        await Promise.all(uploadPromises);
     }
     core.endGroup();
     if (!input.noDeleteRemoteFiles) {
         core.startGroup("Delete files");
-        await Promise.all(deleteList.map(async (key) => {
+        const deletePromises = deleteList.map(key => limit(async () => {
             const fileRemotePath = remotePath + key;
             await withRetry(() => oss.delete(fileRemotePath));
             console.log(`Deleted file ${JSON.stringify(key)}`);
         }));
+        await Promise.all(deletePromises);
         core.endGroup();
     }
 }
