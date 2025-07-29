@@ -165,7 +165,8 @@ async function main() {
             headers: typeof headers === "function" ? headers(key) : headers,
           })
         );
-        console.log(`Uploaded file ${JSON.stringify(key)}`);
+        const now = new Date();
+        console.log(`[${now.toLocaleString('zh-CN', { hour12: false })}.${now.getMilliseconds().toString().padStart(3, '0')}] Uploaded file ${JSON.stringify(key)}`);
       })
     );
     await Promise.all(uploadPromises);
@@ -178,7 +179,8 @@ async function main() {
       limit(async () => {
         const fileRemotePath = remotePath + key;
         await withRetry(() => oss.delete(fileRemotePath));
-        console.log(`Deleted file ${JSON.stringify(key)}`);
+        const now = new Date();
+        console.log(`[${now.toLocaleString('zh-CN', { hour12: false })}.${now.getMilliseconds().toString().padStart(3, '0')}] Deleted file ${JSON.stringify(key)}`);
       })
     );
     await Promise.all(deletePromises);
