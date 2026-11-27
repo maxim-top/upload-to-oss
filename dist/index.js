@@ -88,27 +88,17 @@ async function listLocal() {
     const results = new Map();
     const includeRegex = new RegExp(input.include);
     const excludeRegex = new RegExp(input.exclude);
-    await new Promise((resolve, reject) => {
-        klaw(localPath)
-            .on("data", async (item) => {
-            if (!item.stats.isFile())
-                return;
-            try {
-                const relativePath = path.relative(localPath, item.path);
-                if (!includeRegex.test(relativePath) || excludeRegex.test(relativePath)) {
-                    console.log(`Skipping local file ${JSON.stringify(relativePath)}`);
-                    return;
-                }
-                const md5 = (0, crypto_1.createHash)("md5").update(await fs.promises.readFile(item.path)).digest("hex");
-                results.set(relativePath, md5);
-            }
-            catch (e) {
-                reject(e);
-            }
-        })
-            .on("end", resolve)
-            .on("error", reject);
-    });
+    for await (const item of klaw(localPath)) {
+        if (!item.stats.isFile())
+            continue;
+        const relativePath = path.relative(localPath, item.path);
+        if (!includeRegex.test(relativePath) || excludeRegex.test(relativePath)) {
+            console.log(`Skipping local file ${JSON.stringify(relativePath)}`);
+            continue;
+        }
+        const content = await fs.promises.readFile(item.path);
+        results.set(relativePath, (0, crypto_1.createHash)("md5").update(content).digest("hex"));
+    }
     core.endGroup();
     return results;
 }
